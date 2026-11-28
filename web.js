@@ -397,7 +397,7 @@ class WritableStream {
         }
 
         if (close) {
-          this._stream._destroy = this._destroy.bind(this, close.call(this))
+          this._stream._final = this._final.bind(this, starting, close.bind(this))
         }
 
         if (abort) {
@@ -459,10 +459,12 @@ class WritableStream {
     cb(err)
   }
 
-  async _destroy(closing, cb) {
+  async _final(starting, close, cb) {
+    await starting
+
     let err = null
     try {
-      await closing
+      await close()
     } catch (e) {
       err = e
     }
