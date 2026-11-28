@@ -487,7 +487,11 @@ function passthrough(data, cb) {
 }
 
 function byteLengthWritable(data) {
-  return data.chunk.byteLength
+  const { chunk } = data
+
+  return typeof chunk === 'object' && chunk !== null && typeof chunk.byteLength === 'number'
+    ? chunk.byteLength
+    : 1024
 }
 
 function noop() {}
