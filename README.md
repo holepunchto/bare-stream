@@ -1,6 +1,6 @@
 # bare-stream
 
-Streaming data for JavaScript. The classic Node.js-style stream classes are backed by `streamx` (<https://github.com/mafintosh/streamx>) while a `node:stream/web`-compatible implementation of the WHATWG Streams Standard is also provided.
+Streaming data for JavaScript. Provides Node.js-style streams that also follow the API of `streamx` (<https://github.com/mafintosh/streamx>), as well as an implementation of the WHATWG Streams Standard.
 
 ```
 npm i bare-stream
@@ -23,9 +23,38 @@ const stream = new Readable({
 stream.on('data', (data) => console.log(data))
 ```
 
+The WHATWG streams are available from `bare-stream/web`, and can be installed as globals by importing `bare-stream/global`:
+
+```js
+const { ReadableStream } = require('bare-stream/web')
+
+const stream = new ReadableStream({
+  start(controller) {
+    controller.enqueue('hello')
+    controller.close()
+  }
+})
+
+for await (const chunk of stream) console.log(chunk)
+```
+
+To load only the streams a module needs, import them from their own subpath, such as `bare-stream/readable` or `bare-stream/duplex`. These leave out the WHATWG streams, and with them `toWeb()` and `fromWeb()`, which are only available from `bare-stream`.
+
 ## API
 
-See the [`bare-stream` reference](https://docs.pears.com/reference/bare/modules/bare-stream).
+See [`index.d.ts`](index.d.ts) for the stream API, [`web.d.ts`](web.d.ts) for the WHATWG Streams API, and [`promises.d.ts`](promises.d.ts) for the promise based `pipeline()`.
+
+## Lifecycle
+
+- A stream opens on first use, or right away with `eagerOpen: true`. Only a stream with an open hook, given as the `open` option or as an `_open()` method, emits `open`.
+- The readable side of a stream only ends once it has been read to the end. A duplex whose readable side is never read stays open.
+- Writing after `end()` destroys the stream with a `WRITE_AFTER_END` error.
+- An error thrown by the `open`, `predestroy`, `final` or `destroy` hooks destroys the stream with that error.
+- A destroyed stream always emits `close`, even if its `error` event has no listener.
+
+## Compatibility
+
+The streams aim to behave like those of `node:stream` and can be used in their place. Other Node.js and `streamx` streams can be piped to and from these streams, and can be passed to `pipeline()` and `finished()`.
 
 ## License
 

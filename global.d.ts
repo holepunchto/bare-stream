@@ -2,9 +2,8 @@ import * as web from './web'
 
 declare global {
   /**
-   * A web readable stream. `underlyingSource` may provide `start`, `pull`, and `cancel` methods, or
-   * be an existing `streamx` stream to wrap. `queuingStrategy` defaults to a
-   * `CountQueuingStrategy`.
+   * A web readable stream. `underlyingSource` may provide `start`, `pull`, and `cancel` methods.
+   * `queuingStrategy` defaults to a high water mark of 1 chunk.
    */
   type ReadableStream = web.ReadableStream
   /**
@@ -23,7 +22,7 @@ declare global {
 
   /**
    * A web writable stream. `underlyingSink` may provide `start`, `write`, `close`, and `abort`
-   * methods, or be an existing `streamx` stream to wrap.
+   * methods.
    */
   type WritableStream = web.WritableStream
   /** The controller passed to `start` and `write`, exposing `error([err])`. */
