@@ -3,29 +3,76 @@
   "version": "2.13.4",
   "description": "Streaming data for JavaScript",
   "exports": {
+    "./package": "./package.json",
     ".": {
       "types": "./index.d.ts",
       "default": "./index.js"
     },
-    "./package": "./package.json",
-    "./promises": "./promises.js",
+    "./readable": {
+      "types": "./lib/readable.d.ts",
+      "default": "./lib/readable.js"
+    },
+    "./writable": {
+      "types": "./lib/writable.d.ts",
+      "default": "./lib/writable.js"
+    },
+    "./duplex": {
+      "types": "./lib/duplex.d.ts",
+      "default": "./lib/duplex.js"
+    },
+    "./transform": {
+      "types": "./lib/transform.d.ts",
+      "default": "./lib/transform.js"
+    },
+    "./passthrough": {
+      "types": "./lib/passthrough.d.ts",
+      "default": "./lib/passthrough.js"
+    },
+    "./promises": {
+      "types": "./lib/promises.d.ts",
+      "default": "./lib/promises.js"
+    },
+    "./consumers": {
+      "types": "./lib/consumers.d.ts",
+      "default": "./lib/consumers.js"
+    },
     "./web": {
-      "types": "./web.d.ts",
-      "default": "./web.js"
+      "types": "./lib/web.d.ts",
+      "default": "./lib/web.js"
+    },
+    "./web/readable-stream": {
+      "types": "./lib/readable-stream.d.ts",
+      "default": "./lib/readable-stream.js"
+    },
+    "./web/writable-stream": {
+      "types": "./lib/writable-stream.d.ts",
+      "default": "./lib/writable-stream.js"
+    },
+    "./web/transform-stream": {
+      "types": "./lib/transform-stream.d.ts",
+      "default": "./lib/transform-stream.js"
+    },
+    "./web/queuing-strategy": {
+      "types": "./lib/queuing-strategy.d.ts",
+      "default": "./lib/queuing-strategy.js"
+    },
+    "./web/text-encoder-stream": {
+      "types": "./lib/text-encoder-stream.d.ts",
+      "default": "./lib/text-encoder-stream.js"
+    },
+    "./web/text-decoder-stream": {
+      "types": "./lib/text-decoder-stream.d.ts",
+      "default": "./lib/text-decoder-stream.js"
     },
     "./global": {
-      "types": "./global.d.ts",
-      "default": "./global.js"
+      "types": "./lib/global.d.ts",
+      "default": "./lib/global.js"
     }
   },
   "files": [
     "index.js",
     "index.d.ts",
-    "promises.js",
-    "web.js",
-    "web.d.ts",
-    "global.js",
-    "global.d.ts"
+    "lib"
   ],
   "scripts": {
     "format": "prettier --write . && lunte --fix",
@@ -45,32 +92,24 @@
   },
   "homepage": "https://github.com/holepunchto/bare-stream#readme",
   "dependencies": {
-    "b4a": "^1.8.1",
-    "streamx": "^2.25.0",
-    "teex": "^1.0.1"
+    "bare-abort-controller": "^1.1.0",
+    "bare-encoding": "^1.1.0",
+    "bare-events": "^2.10.2"
   },
   "devDependencies": {
-    "bare-abort-controller": "^1.1.0",
     "bare-buffer": "^3.0.0",
-    "bare-events": "^2.5.4",
     "brittle": "^3.5.2",
     "lunte": "^1.6.0",
     "prettier": "^3.3.3",
-    "prettier-config-holepunch": "^2.0.0"
+    "prettier-config-holepunch": "^2.0.0",
+    "streamx": "^2.28.1",
+    "uncaughts": "^1.1.4"
   },
   "peerDependencies": {
-    "bare-abort-controller": "*",
-    "bare-buffer": "*",
-    "bare-events": "*"
+    "bare-buffer": "*"
   },
   "peerDependenciesMeta": {
-    "bare-abort-controller": {
-      "optional": true
-    },
     "bare-buffer": {
-      "optional": true
-    },
-    "bare-events": {
       "optional": true
     }
   }

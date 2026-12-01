@@ -1,387 +1,298 @@
-import EventEmitter, { EventMap } from 'bare-events'
-import Buffer, { BufferEncoding } from 'bare-buffer'
 import { AbortSignal } from 'bare-abort-controller'
 
-import { ReadableStream, WritableStream, CustomQueuingStrategy } from './web'
+import * as stream from './lib/stream'
+import { ReadableStream, WritableStream, CustomQueuingStrategy } from './lib/web'
 
-type StreamEncoding = BufferEncoding | 'buffer'
+import {
+  StreamEvents,
+  StreamOptions,
+  StreamCallback,
+  StringEncoding,
+  ReadableEvents,
+  ReadableOptions,
+  WritableEvents,
+  WritableOptions,
+  WritableLike,
+  ReadableLike,
+  DuplexEvents,
+  DuplexOptions,
+  TransformEvents,
+  TransformOptions,
+  TransformCallback,
+  PipeOptions
+} from './lib/stream'
 
-interface StreamCallback {
-  (err: Error | null): void
-}
-
-interface StreamEvents extends EventMap {
-  close: []
-  error: [err: Error]
-}
-
-interface StreamOptions<S extends Stream = Stream> {
-  eagerOpen?: boolean
-  highWaterMark?: number
-  signal?: AbortSignal
-  /**
-   * @param cb - Called with an error, or `null`, once opening finishes.
-   */
-  open?(this: S, cb: StreamCallback): void
-  predestroy?(this: S): void
-  /**
-   * @param err - The error the stream is being destroyed with, or `null` for a clean destroy.
-   * @param cb - Called with an error, or `null` on success.
-   */
-  destroy?(this: S, err: Error | null, cb: StreamCallback): void
-}
-
-interface Stream<M extends StreamEvents = StreamEvents> extends EventEmitter<M> {
-  /**
-   * @param cb - Called with an error, or `null`, once opening finishes.
-   */
-  _open(cb: StreamCallback): void
-  _predestroy(): void
-  /**
-   * @param err - The error the stream is being destroyed with, or `null` for a clean destroy.
-   * @param cb - Called with an error, or `null` on success.
-   */
-  _destroy(err: Error | null, cb: StreamCallback): void
-
-  readonly readable: boolean
-  readonly writable: boolean
-  readonly destroyed: boolean
-  readonly destroying: boolean
-
-  /**
-   * @param err - The error to destroy the stream with; omit or pass `null` for a clean destroy.
-   */
-  destroy(err?: Error | null): void
-}
-
-declare class Stream {}
-
-interface ReadableEvents extends StreamEvents {
-  /** Emitted with each chunk of data read from the stream. */
-  data: [data: unknown]
-  /** Emitted once the readable side has ended and no more data will be read. */
-  end: []
-  /** Emitted when data is available to be read from the stream. */
-  readable: []
-  /** Emitted with the destination when the stream begins piping into it. */
-  piping: [dest: Writable]
-}
-
-interface ReadableOptions<S extends Readable = Readable> extends StreamOptions<S> {
-  encoding?: BufferEncoding
-  /**
-   * @returns Resolves with the next chunk as `{ value, done: false }`, or `{ value: undefined,
-   * done: true }` once the stream ends; rejects with the stream's error if the stream is errored.
-   */
-  read?(this: S, size: number): void
-}
+declare class Stream<M extends StreamEvents = StreamEvents> extends stream.Stream<M> {}
 
 interface ReadableFromWebOptions {
-  encoding?: BufferEncoding
+  encoding?: StringEncoding
+  highWaterMark?: number
+  objectMode?: boolean
   signal?: AbortSignal
+}
+
+/** A `Readable` that can also be converted to and from a web `ReadableStream`. */
+declare class Readable<M extends ReadableEvents = ReadableEvents> extends stream.Readable<M> {
+  /** @inheritDoc */
+  static from(
+    data: unknown | Iterable<unknown> | AsyncIterable<unknown>,
+    opts?: ReadableOptions
+  ): Readable
+
+  /**
+   * Create a `Readable` that reads from a web `ReadableStream`, locking it. Destroying the
+   * `Readable` cancels the web stream.
+   * @param readableStream - The web `ReadableStream` to read from.
+   */
+  static fromWeb(readableStream: ReadableStream, opts?: ReadableFromWebOptions): Readable
+
+  /**
+   * Convert a readable stream into a web `ReadableStream`. Other readable streams, such as Node.js
+   * and `streamx` streams, are read through their events, and other async iterables through their
+   * async iterator.
+   *
+   * A `bare-stream` readable shares its buffer with the web stream, so it belongs to the web stream
+   * from then on. Reading it in other ways at the same time, such as with `pipe()`, a `data`
+   * listener or `read()`, takes chunks away from the web stream.
+   * @param readable - The stream to convert.
+   * @param opts - Set `strategy` to give the web stream a queue of its own with that queuing
+   *   strategy, rather than sharing the buffer of a `bare-stream` readable.
+   */
+  static toWeb(
+    readable: stream.Readable | ReadableLike | AsyncIterable<unknown>,
+    opts?: ReadableToWebOptions
+  ): ReadableStream
 }
 
 interface ReadableToWebOptions {
   strategy?: CustomQueuingStrategy
 }
 
-interface Readable<M extends ReadableEvents = ReadableEvents>
-  extends Stream<M>, AsyncIterable<unknown> {
-  _read(size: number): void
-
-  /** `true` when the stream is no longer readable. */
-  readonly closed: boolean
-  /** The error the stream was destroyed with, or `null`. */
-  readonly errored: Error | null
-
-  /**
-   * @param data - Data to add to the buffer, or `null` to end the stream.
-   * @param encoding - Encoding used to convert a string `data` to a `Buffer`; defaults to `'utf8'`.
-   */
-  push(data: unknown | null, encoding?: BufferEncoding): boolean
-  /**
-   * @param data - Data to prepend to the buffer, or `null` to end the stream.
-   * @param encoding - Encoding used to convert a string `data` to a `Buffer`; defaults to `'utf8'`.
-   */
-  unshift(data: unknown | null, encoding?: BufferEncoding): boolean
-  read(): unknown | null
-
-  resume(): this
-  pause(): this
-
-  /**
-   * @param dest - The destination stream to write into.
-   * @param cb - Called with an error, or `null` on success.
-   */
-  pipe<S extends Writable>(dest: S, cb?: StreamCallback): S
-
-  /**
-   * @param encoding - Encoding used to decode emitted data to strings.
-   */
-  setEncoding(encoding: BufferEncoding): void
-}
-
-declare class Readable<M extends ReadableEvents = ReadableEvents> extends Stream<M> {
-  /** A readable stream. */
-  constructor(opts?: ReadableOptions)
-
-  /**
-   * Create a readable stream from `data`, which may be a value, an array of values, or an async
-   * iterable.
-   * @param data - A value, array of values, or async iterable to read from.
-   */
-  static from(data: unknown | unknown[] | AsyncIterable<unknown>, opts?: ReadableOptions): Readable
-
-  /**
-   * @param rs - The stream to check.
-   */
-  static isBackpressured(rs: Readable): boolean
-
-  /**
-   * @param rs - The stream to check.
-   */
-  static isPaused(rs: Readable): boolean
-
-  /**
-   * Convert a web `ReadableStream` into a `Readable`.
-   * @param readableStream - The web `ReadableStream` to convert.
-   * @param opts - Options for the conversion; supports `encoding` and `signal`, matching
-   * `ReadableOptions`.
-   */
-  static fromWeb(readableStream: ReadableStream, opts?: ReadableFromWebOptions): Readable
-
-  /**
-   * Convert a `Readable` into a web `ReadableStream`.
-   * @param readable - The `Readable` to convert.
-   * @param opts - Options for the conversion; `strategy` is a custom queuing strategy passed
-   * through to the `ReadableStream` constructor.
-   */
-  static toWeb(readable: Readable, opts?: ReadableToWebOptions): ReadableStream
-}
-
-interface WritableEvents extends StreamEvents {
-  /** Emitted when the write buffer has drained and writing can resume. */
-  drain: []
-  /** Emitted once the writable side has finished and all writes have flushed. */
-  finish: []
-  /** Emitted with the source readable when a stream begins piping into this stream. */
-  pipe: [src: Readable]
-}
-
-interface WritableOptions<S extends Writable = Writable> extends StreamOptions<S> {
-  /**
-   * @param data - The chunk to write.
-   * @param encoding - Encoding of `data`, or `'buffer'` if it is not a string.
-   * @param cb - Called with an error, or `null` on success.
-   */
-  write?(this: S, data: unknown, encoding: StreamEncoding, cb: StreamCallback): void
-  /**
-   * @param batch - Queued chunks to write, each with its `chunk` and `encoding`.
-   * @param cb - Called with an error, or `null` on success.
-   */
-  writev?(this: S, batch: { chunk: unknown; encoding: StreamEncoding }[], cb: StreamCallback): void
-  /**
-   * @param cb - Called with an error, or `null` on success.
-   */
-  final?(this: S, cb: StreamCallback): void
-}
-
 interface WritableFromWebOptions {
+  highWaterMark?: number
+  objectMode?: boolean
   signal?: AbortSignal
 }
 
-interface Writable<M extends WritableEvents = WritableEvents> extends Stream<M> {
+/** A `Writable` that can also be converted to and from a web `WritableStream`. */
+declare class Writable<M extends WritableEvents = WritableEvents> extends stream.Writable<M> {
   /**
-   * @param data - The chunk to write.
-   * @param encoding - Encoding of `data`, or `'buffer'` if it is not a string.
-   * @param cb - Called with an error, or `null` on success.
-   */
-  _write(data: unknown, encoding: StreamEncoding, cb: StreamCallback): void
-  /**
-   * @param batch - Queued chunks to write, each with its `chunk` and `encoding`.
-   * @param cb - Called with an error, or `null` on success.
-   */
-  _writev(batch: { chunk: unknown; encoding: StreamEncoding }[], cb: StreamCallback): void
-  /**
-   * @param cb - Called with an error, or `null` on success.
-   */
-  _final(cb: StreamCallback): void
-
-  /** `true` when the stream is no longer writable. */
-  readonly closed: boolean
-  readonly errored: Error | null
-
-  /**
-   * Write `data` to the stream. If `data` is a string, it is encoded using `encoding`, defaulting
-   * to `'utf8'`. Returns `false` if the stream is backpressured. The optional `cb` is called once
-   * the write has drained.
-   * @param data - Data to write. If a string, it is encoded using `encoding`.
-   * @param encoding - Encoding used to convert a string `data` to a `Buffer`; defaults to `'utf8'`.
-   * @param cb - Called with an error, or `null`, once the write has drained.
-   */
-  write(data: unknown, encoding?: BufferEncoding, cb?: StreamCallback): boolean
-  write(data: unknown, cb?: StreamCallback): boolean
-
-  /**
-   * Signal that no more data will be written. If `data` is provided it is written first. The
-   * optional `cb` is called once the stream has finished.
-   * @param cb - Called with an error, or `null`, once the stream has finished.
-   */
-  end(cb?: StreamCallback): this
-  end(data: unknown, encoding?: BufferEncoding, cb?: StreamCallback): this
-  end(data: unknown, cb?: StreamCallback): this
-
-  cork(): void
-  uncork(): void
-}
-
-declare class Writable<M extends WritableEvents = WritableEvents> extends Stream<M> {
-  /** A writable stream. */
-  constructor(opts?: WritableOptions)
-
-  /**
-   * @param ws - The stream to check.
-   */
-  static isBackpressured(ws: Writable): boolean
-
-  /**
-   * Returns a promise that resolves once the stream has drained.
-   * @param ws - The stream to wait on.
-   */
-  static drained(ws: Writable): Promise<boolean>
-
-  /**
-   * Convert a web `WritableStream` into a `Writable`.
-   * @param writableStream - The web `WritableStream` to convert.
-   * @param opts - Options for the conversion; supports `signal`, matching `WritableOptions`.
+   * Create a `Writable` that writes to a web `WritableStream`, locking it. Destroying the
+   * `Writable` aborts the web stream.
+   * @param writableStream - The web `WritableStream` to write to.
    */
   static fromWeb(writableStream: WritableStream, opts?: WritableFromWebOptions): Writable
 
   /**
-   * Convert a `Writable` into a web `WritableStream`.
-   * @param writable - The `Writable` to convert.
+   * Convert a writable stream into a web `WritableStream`. Other writable streams, such as Node.js
+   * and `streamx` streams, are driven through their public API.
+   * @param writable - The stream to convert.
    */
-  static toWeb(writable: Writable): WritableStream
+  static toWeb(writable: stream.Writable | WritableLike): WritableStream
 }
 
-interface DuplexEvents extends ReadableEvents, WritableEvents {}
-
-interface DuplexOptions<S extends Duplex = Duplex> extends ReadableOptions<S>, WritableOptions<S> {}
-
-interface DuplexFromWebOptions extends ReadableFromWebOptions, WritableFromWebOptions {}
-
-interface Duplex<M extends DuplexEvents = DuplexEvents> extends Readable<M>, Writable<M> {}
-
-declare class Duplex<M extends DuplexEvents = DuplexEvents> extends Stream<M> {
+interface DuplexFromWebOptions extends ReadableFromWebOptions, WritableFromWebOptions {
   /**
-   * A stream that is both readable and writable. Accepts the combined options of `Readable` and
-   * `Writable`.
+   * Whether the writable side stays open once the readable side has ended. When `false`, the
+   * writable side is ended after `'end'`. Defaults to `false`.
    */
-  constructor(opts?: DuplexOptions)
+  allowHalfOpen?: boolean
+}
+
+/** A `Duplex` that can also be converted to and from a pair of web streams. */
+declare class Duplex<M extends DuplexEvents = DuplexEvents> extends stream.Duplex<M> {
+  /** @inheritDoc */
+  static from(
+    data: unknown | Iterable<unknown> | AsyncIterable<unknown>,
+    opts?: DuplexOptions
+  ): Duplex
 
   /**
-   * Convert a pair of web `ReadableStream` and `WritableStream` into a `Duplex`.
-   * @param opts - Options for the conversion; combines the `Readable` and `Writable` conversion
-   * options (`encoding`, `signal`).
+   * Create a `Duplex` that reads from a web `ReadableStream` and writes to a web
+   * `WritableStream`, locking both. Destroying the `Duplex` cancels and aborts them.
    */
   static fromWeb(
-    { readable: ReadableStream, writable: Writable },
+    pair: { readable: ReadableStream; writable: WritableStream },
     opts?: DuplexFromWebOptions
-  ): Readable
+  ): Duplex
 
-  static toWeb(readable: Readable, opts?: ReadableToWebOptions): ReadableStream
+  /**
+   * Convert a duplex stream into a pair of web `ReadableStream` and `WritableStream`.
+   * @param duplex - The stream to convert.
+   */
+  static toWeb(duplex: stream.Duplex | (ReadableLike & WritableLike)): {
+    readable: ReadableStream
+    writable: WritableStream
+  }
 }
 
-interface TransformEvents extends DuplexEvents {}
-
-interface TransformOptions<S extends Transform = Transform> extends DuplexOptions<S> {
-  /**
-   * @param data - The chunk to transform.
-   * @param encoding - Encoding of `data`, or `'buffer'` if it is not a string.
-   * @param cb - Called with an error, or `null` on success.
-   */
-  transform?(this: S, data: unknown, encoding: StreamEncoding, cb: StreamCallback): void
-  /**
-   * @param cb - Called with an error, or `null`, once flushing finishes.
-   */
-  flush?(this: S, cb: StreamCallback): void
+declare class Transform<M extends TransformEvents = TransformEvents> extends stream.Transform<M> {
+  /** @inheritDoc */
+  static from(
+    data: unknown | Iterable<unknown> | AsyncIterable<unknown>,
+    opts?: DuplexOptions
+  ): Duplex
 }
 
-interface Transform<M extends TransformEvents = TransformEvents> extends Duplex<M> {
-  /**
-   * @param data - The chunk to transform.
-   * @param encoding - Encoding of `data`, or `'buffer'` if it is not a string.
-   * @param cb - Called with an error, or `null` on success.
-   */
-  _transform(data: unknown, encoding: StreamEncoding, cb: StreamCallback): void
-  /**
-   * @param cb - Called with an error, or `null`, once flushing finishes.
-   */
-  _flush(cb: StreamCallback): void
+declare class PassThrough<M extends TransformEvents = TransformEvents> extends Transform<M> {}
+
+type StreamErrorCode =
+  | 'STREAM_DESTROYED'
+  | 'WRITE_AFTER_END'
+  | 'PUSH_AFTER_END'
+  | 'UNSHIFT_AFTER_END'
+  | 'UNABLE_TO_PIPE'
+  | 'PREMATURE_CLOSE'
+  | 'OPERATION_ABORTED'
+  | 'UNKNOWN_ENCODING'
+  | 'INVALID_ARGUMENT'
+
+interface StreamError extends Error {
+  readonly code: StreamErrorCode
 }
 
-declare class Transform<M extends TransformEvents = TransformEvents> extends Duplex<M> {
-  /** A duplex stream where output is computed from input. */
-  constructor(opts?: TransformOptions)
+declare class StreamError extends Error {
+  static STREAM_DESTROYED(msg?: string): StreamError
+  static WRITE_AFTER_END(msg?: string): StreamError
+  static PUSH_AFTER_END(msg?: string): StreamError
+  static UNSHIFT_AFTER_END(msg?: string): StreamError
+  static UNABLE_TO_PIPE(msg?: string): StreamError
+  static PREMATURE_CLOSE(msg?: string): StreamError
+  static OPERATION_ABORTED(cause: unknown, msg?: string): StreamError
+  static UNKNOWN_ENCODING(msg: string): StreamError
+  static INVALID_ARGUMENT(msg: string): StreamError
 }
 
-type Pipeline<S extends Writable> = [src: Readable, ...transforms: Duplex[], dest: S]
+/** A stream from `bare-stream`, Node.js or `streamx`. */
+type StreamLike = stream.Stream | ReadableLike | WritableLike
+
+type Pipeline<S extends stream.Writable | WritableLike> = [
+  src: stream.Readable | ReadableLike,
+  ...transforms: (stream.Duplex | (ReadableLike & WritableLike))[],
+  dest: S
+]
+
+/**
+ * A function stage of a pipeline. The first function stage returns an iterable; a later one takes
+ * the iterable or stream of the stage before it and returns the next iterable, or, as the last
+ * stage, a promise for the result of the pipeline. Its last argument is an object whose `signal`
+ * is aborted once the pipeline settles, whether it succeeded or failed.
+ */
+type PipelineFunction = (...args: any[]) => unknown
+
+/**
+ * The first stage of a pipeline. Web streams are not stages, except a `ReadableStream` source,
+ * which is read as an async iterable.
+ */
+type PipelineSource =
+  stream.Readable | ReadableLike | Iterable<unknown> | AsyncIterable<unknown> | PipelineFunction
+
+/** A stage of a pipeline between the first and the last. */
+type PipelineTransform = stream.Duplex | (ReadableLike & WritableLike) | PipelineFunction
+
+/** The last stage of a pipeline. */
+type PipelineDestination = stream.Writable | WritableLike | PipelineFunction
+
+/** A stage of a pipeline: a stream, an iterable source, or a function. */
+type PipelineStage = PipelineSource | PipelineTransform | PipelineDestination
+
+type PipelineCallback = (err: Error | null, value?: unknown) => void
 
 declare namespace Stream {
   export {
     Stream,
     StreamEvents,
     StreamOptions,
+    StreamCallback,
+    StringEncoding,
     Readable,
     ReadableEvents,
     ReadableOptions,
+    ReadableFromWebOptions,
+    PipeOptions,
     Writable,
     WritableEvents,
     WritableOptions,
+    WritableFromWebOptions,
+    WritableLike,
+    ReadableLike,
     Duplex,
     DuplexEvents,
     DuplexOptions,
+    DuplexFromWebOptions,
     Transform,
     TransformEvents,
     TransformOptions,
-    Transform as PassThrough
+    TransformCallback,
+    PassThrough,
+    StreamError as errors,
+    StreamErrorCode,
+    StreamLike,
+    PipelineStage,
+    PipelineSource,
+    PipelineTransform,
+    PipelineDestination,
+    PipelineFunction
   }
 
   /**
-   * Pipe a series of streams together, propagating errors and cleaning up on completion. `streams`
-   * is a `Readable` source, zero or more `Duplex` transforms, and a `Writable` destination. Returns
-   * the destination stream. `cb` is called when the pipeline finishes or errors.
+   * Pipe a series of streams together, propagating errors and cleaning up on completion. Returns
+   * the destination stream, or the result of a last function stage.
    * @param streams - A `Readable` source, zero or more `Duplex` transforms, and a `Writable`
-   * destination.
-   * @param cb - Called with an error, or `null`, once the pipeline finishes or errors.
+   * destination. Any stage may also be a function, and the source may be an iterable.
+   * @param cb - Called with an error, or with `null` and the result of a last function stage, once
+   * the pipeline finishes or errors.
+   * @throws {StreamError} thrown with `INVALID_ARGUMENT` if fewer than two stages are given, a stage
+   * is not a stream, an iterable source or a function, or a stream cannot be read or written where
+   * it is placed, and with `UNABLE_TO_PIPE` if a stream to pipe to is already closed or destroyed.
    */
-  export function pipeline<S extends Writable>(streams: Pipeline<S>, cb?: StreamCallback): S
+  export function pipeline<S extends stream.Writable | WritableLike>(
+    streams: Pipeline<S>,
+    cb?: StreamCallback
+  ): S
 
-  export function pipeline<S extends Writable>(...args: Pipeline<S>): S
+  export function pipeline<S extends stream.Writable | WritableLike>(...args: Pipeline<S>): S
 
-  export function pipeline<S extends Writable>(...args: [...Pipeline<S>, cb: StreamCallback]): S
+  export function pipeline<S extends stream.Writable | WritableLike>(
+    ...args: [...Pipeline<S>, cb: StreamCallback]
+  ): S
+
+  export function pipeline(
+    stages: [PipelineSource, ...PipelineTransform[], PipelineDestination],
+    cb?: PipelineCallback
+  ): unknown
+
+  export function pipeline(
+    ...args: [PipelineSource, ...PipelineTransform[], stream.Writable | WritableLike]
+  ): unknown
+
+  export function pipeline(
+    ...args: [PipelineSource, ...PipelineTransform[], PipelineDestination, PipelineCallback]
+  ): unknown
 
   /**
    * Create a pair of linked `Duplex` streams. Data written to `a` is readable from `b` and vice
-   * versa. `options` are passed to each side.
+   * versa.
    * @param opts - Passed to both ends of the pair.
    */
   export function duplexPair(opts?: DuplexOptions): [Duplex, Duplex]
 
   /**
-   * Invoke `cb` once `stream` is no longer readable or writable, or has errored. Returns a function
-   * that detaches the listeners.
+   * Invoke `cb` once `stream` has closed. Returns a function that detaches the listeners.
    * @param stream - The stream to wait on.
-   * @param opts - Set `cleanup: true` to detach the listeners automatically once `cb` runs.
-   * @param cb - Called with an error, or `null`, once `stream` finishes.
+   * @param opts - Set `cleanup: true` to detach the listeners automatically once `cb` runs. Set
+   * `readable: false` or `writable: false` to not wait for that side, in which case `cb` runs once
+   * the other side ends or finishes rather than once the stream closes.
+   * @param cb - Called with the stream's error, a `PREMATURE_CLOSE` error if the stream closed
+   * before ending or finishing, or `null`.
    */
   export function finished(
-    stream: Stream,
-    opts: { cleanup?: boolean },
+    stream: StreamLike,
+    opts: { cleanup?: boolean; readable?: boolean; writable?: boolean },
     cb: StreamCallback
   ): () => void
 
-  export function finished(stream: Stream, cb: StreamCallback): () => void
+  export function finished(stream: StreamLike, cb: StreamCallback): () => void
 
   /**
    * @param stream - The stream to test.
@@ -389,16 +300,31 @@ declare namespace Stream {
   export function isStream(stream: unknown): stream is Stream
 
   /**
+   * Return `true` if `push(null)` has been called, but `end` has yet to be emitted.
+   * @param stream - The stream to test.
+   */
+  export function isEnding(stream: Stream): boolean
+
+  /**
+   * Return `true` once `end` has been emitted.
    * @param stream - The stream to test.
    */
   export function isEnded(stream: Stream): boolean
 
   /**
+   * Return `true` if `end()` has been called, but `finish` has yet to be emitted.
+   * @param stream - The stream to test.
+   */
+  export function isFinishing(stream: Stream): boolean
+
+  /**
+   * Return `true` once `finish` has been emitted.
    * @param stream - The stream to test.
    */
   export function isFinished(stream: Stream): boolean
 
   /**
+   * Return `true` once the stream has been read from, written to, or destroyed.
    * @param stream - The stream to test.
    */
   export function isDisturbed(stream: Stream): boolean
@@ -414,7 +340,6 @@ declare namespace Stream {
   export function isReadable(stream: Stream): boolean
 
   /**
-   * Return `true` if `stream` is writable.
    * @param stream - The stream to test.
    */
   export function isWritable(stream: Stream): boolean
@@ -423,11 +348,11 @@ declare namespace Stream {
    * Return the error a stream was destroyed with, or `null`.
    * @param stream - The stream to inspect.
    */
-  export function getStreamError(stream: Stream, opts?: { all?: boolean }): Error | null
+  export function getStreamError(stream: Stream): Error | null
 
   /**
-   * Destroy `stream` when `signal` aborts, using `signal.reason` as the destruction error. Returns
-   * `stream`.
+   * Destroy `stream` with an `OPERATION_ABORTED` error, caused by `signal.reason`, when `signal`
+   * aborts. Returns `stream`.
    * @param signal - The `AbortSignal` that destroys `stream` on abort.
    * @param stream - The stream to destroy when `signal` aborts.
    */
