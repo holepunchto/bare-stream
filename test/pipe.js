@@ -64,25 +64,38 @@ test('pipe destroys both streams if the source fails', async (t) => {
   t.ok(dest.destroyed)
 })
 
-test('pipe destroys both streams if the destination fails', async (t) => {
-  const src = new Readable({
-    read() {
-      this.push(1)
-    }
-  })
+test('pipe leaves the source to another destination if the destination fails', async (t) => {
+  const src = new Readable({ objectMode: true, read() {} })
   const dest = new Writable({
+    objectMode: true,
     write(data, encoding, cb) {
       cb(new Error('boom'))
     }
   })
 
+  src.push(1)
+
   const err = await new Promise((resolve) => src.pipe(dest, resolve))
 
   t.is(err.message, 'boom')
+  t.absent(src.destroyed)
 
-  await closed(src)
+  const written = []
+  const next = new Writable({
+    objectMode: true,
+    write(data, encoding, cb) {
+      written.push(data)
+      cb(null)
+    }
+  })
 
-  t.ok(src.destroyed)
+  const piped = new Promise((resolve) => src.pipe(next, resolve))
+
+  src.push(2)
+  src.push(null)
+
+  t.is(await piped, null)
+  t.alike(written, [2])
 })
 
 test('pipe emits piping on the source and pipe on the destination', (t) => {
@@ -306,29 +319,6 @@ test('finished calls back after returning for a closed stream', async (t) => {
   })
 
   t.pass('called back')
-})
-
-test('the pipe callback waits for the source to close after the destination fails', (t) => {
-  t.plan(1)
-
-  const source = new Readable({
-    read() {
-      this.push('x')
-    },
-    destroy(err, cb) {
-      setTimeout(cb, 20)
-    }
-  })
-
-  const destination = new Writable({
-    write(chunk, encoding, cb) {
-      cb(new Error('boom'))
-    }
-  })
-
-  destination.on('error', () => {})
-
-  source.pipe(destination, () => t.ok(source.closed))
 })
 
 test('pause stops a piped readable until it is resumed', async (t) => {

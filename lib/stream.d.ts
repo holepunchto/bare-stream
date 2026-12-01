@@ -216,16 +216,18 @@ interface Readable<M extends ReadableEvents = ReadableEvents>
   pause(): this
 
   /**
-   * @param dest - The destination stream to write into. If it has already closed, the stream is
-   * destroyed with a `PREMATURE_CLOSE` error.
-   * @param cb - Called with an error, or `null`, once piping is done.
+   * @param dest - The destination stream to write into. If it closes or fails before the stream
+   * ends, piping stops and the stream is paused, so another consumer can read the rest.
+   * @param cb - Called with an error, or `null`, once piping is done. A destination that closes
+   * early without an error gives a `PREMATURE_CLOSE` error.
    */
   pipe<S extends WritableLike>(dest: S, cb?: StreamCallback): S
   /**
-   * @param dest - The destination stream to write into. If it has already closed, the stream is
-   * destroyed with a `PREMATURE_CLOSE` error.
+   * @param dest - The destination stream to write into. If it closes or fails before the stream
+   * ends, piping stops and the stream is paused, so another consumer can read the rest.
    * @param opts - Set `end: false` to leave the destination open once the source ends.
-   * @param cb - Called with an error, or `null`, once piping is done.
+   * @param cb - Called with an error, or `null`, once piping is done. A destination that closes
+   * early without an error gives a `PREMATURE_CLOSE` error.
    */
   pipe<S extends WritableLike>(dest: S, opts?: PipeOptions, cb?: StreamCallback): S
 
