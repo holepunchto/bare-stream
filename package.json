@@ -93,7 +93,7 @@
   "homepage": "https://github.com/holepunchto/bare-stream#readme",
   "dependencies": {
     "bare-abort-controller": "^1.1.0",
-l   "bare-encoding": "^1.1.0",
+    "bare-encoding": "^1.1.0",
     "bare-events": "^2.10.2"
   },
   "devDependencies": {
