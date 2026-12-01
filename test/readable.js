@@ -1396,7 +1396,7 @@ test('a chunk pushed after the last data listener is removed reaches the next on
   t.alike(read, [Buffer.from('x')])
 })
 
-test('pipe to a destination that already closed fails and leaves the source open', async (t) => {
+test('pipe to a destination that already closed destroys the source', async (t) => {
   for (const close of [(stream) => stream.destroy(), (stream) => stream.end()]) {
     const destination = new Writable()
 
@@ -1408,6 +1408,6 @@ test('pipe to a destination that already closed fails and leaves the source open
     const err = await new Promise((resolve) => source.pipe(destination, resolve))
 
     t.is(err.code, 'PREMATURE_CLOSE')
-    t.absent(source.destroyed)
+    t.ok(source.destroyed)
   }
 })
