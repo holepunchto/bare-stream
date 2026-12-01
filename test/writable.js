@@ -1,7 +1,7 @@
 const { test } = require('brittle')
 const AbortController = require('bare-abort-controller')
 const { Writable } = require('..')
-const { WritableStream } = require('../web')
+const { WritableStream } = require('bare-stream/web')
 const { bytes, record, tick, closed } = require('./fixtures')
 
 test('write is called with the stream as this', (t) => {
@@ -262,6 +262,26 @@ test('drained resolves false if the stream is destroyed', async (t) => {
   stream.destroy()
 
   t.is(await drained, false)
+})
+
+test('drained waits on a streamx writable through its own drained', async (t) => {
+  const streamx = require('streamx')
+
+  const written = []
+
+  const stream = new streamx.Writable({
+    write(data, cb) {
+      setTimeout(() => {
+        written.push(data)
+        cb(null)
+      }, 1)
+    }
+  })
+
+  stream.write('a')
+
+  t.is(await Writable.drained(stream), true)
+  t.alike(written, ['a'])
 })
 
 test('a queued write is called back with an error if the stream is destroyed', async (t) => {
@@ -604,7 +624,7 @@ test('cork nests like in Node.js', async (t) => {
 })
 
 test('fromWeb destroy finishes while a write waits on the web stream', async (t) => {
-  const { TransformStream } = require('../web')
+  const { TransformStream } = require('bare-stream/web')
 
   const web = new TransformStream()
   const stream = Writable.fromWeb(web.writable, { objectMode: true })
@@ -890,11 +910,4 @@ test('writableAborted is true only when destroyed before finishing', async (t) =
   finishedStream.destroy()
 
   t.absent(finishedStream.writableAborted)
-})
-
-test('setDefaultEncoding only accepts UTF-8', (t) => {
-  const stream = new Writable()
-
-  t.is(stream.setDefaultEncoding('utf8'), stream)
-  t.exception(() => stream.setDefaultEncoding('hex'), /UNKNOWN_ENCODING/)
 })

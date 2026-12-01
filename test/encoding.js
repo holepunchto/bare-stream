@@ -2,6 +2,13 @@ const { test } = require('brittle')
 const { Readable, Writable, Duplex, Transform } = require('..')
 const { bytes, ascii, collect, errorCode, closed, tick, prng } = require('./fixtures')
 
+test('readableEncoding reports the encoding the stream decodes with', (t) => {
+  t.is(new Readable().readableEncoding, null)
+  t.is(new Readable({ encoding: 'binary' }).readableEncoding, 'latin1')
+  t.is(new Readable().setEncoding('UTF-8').readableEncoding, 'utf8')
+  t.is(new Duplex().setEncoding('ucs2').readableEncoding, 'utf16le')
+})
+
 test('push encodes strings as utf8', async (t) => {
   const stream = new Readable()
 
@@ -24,15 +31,35 @@ test('unshift encodes strings', async (t) => {
   t.alike(bytes(stream.read()), ascii('a'))
 })
 
-test('push and unshift reject encodings other than utf8', (t) => {
+test('push and unshift encode strings with their encoding', async (t) => {
+  const stream = new Readable()
+
+  stream.push('ff00', 'hex')
+  stream.push('aGk=', 'base64')
+  stream.push(null)
+
+  t.alike((await collect(stream)).map(bytes), [[0xff, 0x00], ascii('hi')])
+
+  const other = new Readable()
+
+  other.push(new Uint8Array([2]))
+
+  await new Promise((resolve) => other.once('readable', resolve))
+
+  other.unshift('\u00e9', 'latin1')
+
+  t.alike(bytes(other.read()), [0xe9])
+})
+
+test('push and unshift reject unknown encodings', (t) => {
   const stream = new Readable()
 
   t.is(
-    errorCode(() => stream.push('ff', 'hex')),
+    errorCode(() => stream.push('ff', 'nope')),
     'UNKNOWN_ENCODING'
   )
   t.is(
-    errorCode(() => stream.unshift('ff', 'hex')),
+    errorCode(() => stream.unshift('ff', 'nope')),
     'UNKNOWN_ENCODING'
   )
 })
@@ -78,17 +105,129 @@ test('write encodes strings as utf8 by default', async (t) => {
   t.alike(written, [ascii('hi')])
 })
 
-test('write and end reject encodings other than utf8', (t) => {
+test('write and end encode strings with their encoding', async (t) => {
+  const written = []
+
+  const stream = new Writable({
+    write(data, encoding, cb) {
+      written.push(bytes(data))
+      cb(null)
+    }
+  })
+
+  stream.write('ff00', 'hex')
+  stream.write('a\u00e9', 'latin1')
+  stream.end('aGk=', 'base64')
+
+  await closed(stream)
+
+  t.alike(written, [[0xff, 0x00], [0x61, 0xe9], ascii('hi')])
+})
+
+test('write and end reject unknown encodings', (t) => {
   const stream = new Writable()
 
   t.is(
-    errorCode(() => stream.write('ff', 'hex')),
+    errorCode(() => stream.write('ff', 'nope')),
     'UNKNOWN_ENCODING'
   )
   t.is(
-    errorCode(() => stream.end('ff', 'hex')),
+    errorCode(() => stream.end('ff', 'nope')),
     'UNKNOWN_ENCODING'
   )
+})
+
+test('write encodes strings with the default encoding', async (t) => {
+  const written = []
+
+  const write = (data, encoding, cb) => {
+    written.push(bytes(data))
+    cb(null)
+  }
+
+  const option = new Writable({ defaultEncoding: 'hex', write })
+  option.end('ff')
+  await closed(option)
+
+  const set = new Writable({ write })
+  t.is(set.setDefaultEncoding('base64'), set)
+  set.end('aGk=')
+  await closed(set)
+
+  t.alike(written, [[0xff], ascii('hi')])
+  t.is(
+    errorCode(() => new Writable().setDefaultEncoding('nope')),
+    'UNKNOWN_ENCODING'
+  )
+})
+
+test('write passes strings on with their encoding when strings are not decoded', async (t) => {
+  const written = []
+
+  const stream = new Writable({
+    decodeStrings: false,
+    defaultEncoding: 'latin1',
+    write(data, encoding, cb) {
+      written.push([data, encoding])
+      cb(null)
+    },
+    writev(batch, cb) {
+      written.push(batch.map(({ chunk, encoding }) => [chunk, encoding]))
+      cb(null)
+    }
+  })
+
+  stream.write('ff', 'hex')
+  stream.write('a')
+  stream.cork()
+  stream.write('b', 'utf8')
+  stream.write(new Uint8Array([1]))
+  stream.uncork()
+  stream.end()
+
+  await closed(stream)
+
+  t.alike(written, [
+    ['ff', 'hex'],
+    ['a', 'latin1'],
+    [
+      ['b', 'utf8'],
+      [new Uint8Array([1]), 'buffer']
+    ]
+  ])
+})
+
+test('a transform that does not decode strings transforms them with their encoding', async (t) => {
+  for (const highWaterMark of [0, 16]) {
+    const transformed = []
+
+    const stream = new Transform({
+      decodeStrings: false,
+      highWaterMark,
+      transform(data, encoding, cb) {
+        transformed.push([data, encoding])
+        cb(null, data)
+      }
+    })
+
+    stream.write('ff', 'hex')
+    stream.end('aa', 'base64')
+
+    await collect(stream)
+
+    t.alike(transformed, [
+      ['ff', 'hex'],
+      ['aa', 'base64']
+    ])
+  }
+})
+
+test('strings that are not decoded count their length', (t) => {
+  const stream = new Writable({ decodeStrings: false, highWaterMark: 4, write() {} })
+
+  t.ok(stream.write('abc'))
+  t.absent(stream.write('de'))
+  t.is(stream.writableLength, 5)
 })
 
 test('setEncoding decodes characters split into single bytes', async (t) => {
@@ -107,9 +246,20 @@ test('setEncoding replaces an incomplete character at the end', async (t) => {
   t.is(await decode('utf8', [0x61, 0xe2, 0x82]), 'a\ufffd')
 })
 
-test('setEncoding rejects encodings other than utf8', (t) => {
+test('setEncoding decodes other encodings', async (t) => {
+  t.is(await decode('hex', [0xff, 0x00]), 'ff00')
+  t.is(await decode('base64', ascii('hello')), 'aGVsbG8=')
+  t.is(await decode('latin1', [0x61, 0xe9]), 'a\u00e9')
+  t.is(await decode('utf16le', [0x3d, 0xd8, 0x00, 0xde]), '\ud83d\ude00')
+})
+
+test('setEncoding keeps a leading byte order mark', async (t) => {
+  t.is(await decode('utf8', [0xef, 0xbb, 0xbf, 0x61]), '\ufeffa')
+})
+
+test('setEncoding rejects unknown encodings', (t) => {
   t.is(
-    errorCode(() => new Readable().setEncoding('hex')),
+    errorCode(() => new Readable().setEncoding('nope')),
     'UNKNOWN_ENCODING'
   )
 })
@@ -165,8 +315,8 @@ test('encoding option', async (t) => {
   t.is(result, '\u20ac')
 })
 
-async function decodeChunks(chunks) {
-  const stream = new Readable({ encoding: 'utf8' })
+async function decodeChunks(chunks, encoding) {
+  const stream = new Readable({ encoding })
 
   for (const chunk of chunks) stream.push(chunk)
   stream.push(null)
@@ -306,38 +456,19 @@ test('setEncoding after the end keeps a split trailing character', async (t) => 
 test('setEncoding output equals decoding all input at once, for random input and splits', async (t) => {
   const random = prng(1)
 
-  for (let i = 0; i < 2000; i++) {
-    const input = randomBytes(random)
-    const chunks = randomChunks(random, input)
-    const expected = Buffer.from(input).toString()
-    const actual = await decodeChunks(chunks)
+  for (const encoding of ['utf8', 'utf16le', 'base64', 'hex', 'latin1']) {
+    for (let i = 0; i < 1000; i++) {
+      const input = randomBytes(random)
+      const chunks = randomChunks(random, input)
+      const expected = Buffer.from(input).toString(encoding)
+      const actual = await decodeChunks(chunks, encoding)
 
-    if (actual !== expected) {
-      return t.is(actual, expected, JSON.stringify(chunks.map((c) => Array.from(c))))
+      if (actual !== expected) {
+        const split = JSON.stringify(chunks.map((c) => Array.from(c)))
+        return t.is(actual, expected, encoding + ' ' + split)
+      }
     }
   }
 
   t.pass()
 })
-
-if (typeof TextDecoder !== 'undefined') {
-  // The web buffer is only used where there is no Buffer, so it is checked
-  // directly to keep its byte order mark handling covered.
-  test('the web buffer decodes like Buffer, including the byte order mark', (t) => {
-    const web = require('../lib/buffer/web')
-    const random = prng(2)
-
-    t.is(web.toString(new Uint8Array([0xef, 0xbb, 0xbf, 0x61])), '\ufeffa')
-
-    for (let i = 0; i < 5000; i++) {
-      const input = randomBytes(random)
-      const expected = Buffer.from(input).toString()
-
-      if (web.toString(input) !== expected) {
-        return t.is(web.toString(input), expected, JSON.stringify(Array.from(input)))
-      }
-    }
-
-    t.pass()
-  })
-}

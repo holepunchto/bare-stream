@@ -12,8 +12,8 @@ const {
   finished,
   addAbortSignal
 } = require('..')
-const promises = require('../promises')
-const { WritableStream, TransformStream } = require('../web')
+const promises = require('bare-stream/promises')
+const { WritableStream, TransformStream } = require('bare-stream/web')
 const { closed } = require('./fixtures')
 
 test('pipe delivers all data in order to a slow destination', async (t) => {

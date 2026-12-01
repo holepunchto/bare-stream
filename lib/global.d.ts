@@ -44,6 +44,11 @@ declare global {
    */
   type TransformStreamDefaultController = web.TransformStreamDefaultController
 
+  /** Encodes the strings written to it as UTF-8. */
+  type TextEncoderStream = web.TextEncoderStream
+  /** Decodes the bytes written to it to strings. */
+  type TextDecoderStream = web.TextDecoderStream
+
   const ReadableStream: typeof web.ReadableStream
   const ReadableStreamDefaultController: typeof web.ReadableStreamDefaultController
   const ReadableStreamDefaultReader: typeof web.ReadableStreamDefaultReader
@@ -57,4 +62,7 @@ declare global {
 
   const TransformStream: typeof web.TransformStream
   const TransformStreamDefaultController: typeof web.TransformStreamDefaultController
+
+  const TextEncoderStream: typeof web.TextEncoderStream
+  const TextDecoderStream: typeof web.TextDecoderStream
 }

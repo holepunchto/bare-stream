@@ -23,7 +23,7 @@ const stream = new Readable({
 stream.on('data', (data) => console.log(data))
 ```
 
-The WHATWG streams are available from `bare-stream/web`, and can be installed as globals by importing `bare-stream/global`:
+The WHATWG streams, including `TextEncoderStream` and `TextDecoderStream`, are available from `bare-stream/web`, and can be installed as globals by importing `bare-stream/global`:
 
 ```js
 const { ReadableStream } = require('bare-stream/web')
@@ -40,9 +40,19 @@ for await (const chunk of stream) console.log(chunk)
 
 To load only the streams a module needs, import them from their own subpath, such as `bare-stream/readable` or `bare-stream/duplex`. These leave out the WHATWG streams, and with them `toWeb()` and `fromWeb()`, which are only available from `bare-stream`.
 
+The WHATWG streams are also available from their own subpaths under `bare-stream/web/`, which load only what those streams need: `readable-stream`, `writable-stream`, `transform-stream`, `queuing-strategy`, `text-encoder-stream` and `text-decoder-stream`. Each exports its classes by name, such as `const { ReadableStream } = require('bare-stream/web/readable-stream')`.
+
+To read a whole stream into one value, use `bare-stream/consumers`, which provides the `text()`, `json()`, `bytes()`, `arrayBuffer()` and `buffer()` functions of `node:stream/consumers`:
+
+```js
+const { text } = require('bare-stream/consumers')
+
+console.log(await text(stream))
+```
+
 ## API
 
-See [`index.d.ts`](index.d.ts) for the stream API, [`web.d.ts`](web.d.ts) for the WHATWG Streams API, and [`promises.d.ts`](promises.d.ts) for the promise based `pipeline()`.
+See [`index.d.ts`](index.d.ts) for the stream API, [`web.d.ts`](web.d.ts) for the WHATWG Streams API, [`promises.d.ts`](promises.d.ts) for the promise based `pipeline()`, and [`consumers.d.ts`](consumers.d.ts) for the consumers.
 
 ## Lifecycle
 

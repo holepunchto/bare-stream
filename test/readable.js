@@ -2,8 +2,8 @@ const { test } = require('brittle')
 const AbortController = require('bare-abort-controller')
 const EventEmitter = require('bare-events')
 const { Readable, Writable, Duplex, PassThrough, finished } = require('..')
-const { ReadableStream, isReadableStreamDisturbed } = require('../web')
-const { bytes, collect, tick, closed } = require('./fixtures')
+const { ReadableStream, isReadableStreamDisturbed } = require('bare-stream/web')
+const { bytes, ascii, collect, tick, closed } = require('./fixtures')
 
 test('read is called with the stream as this and a size', (t) => {
   t.plan(3)
@@ -714,6 +714,41 @@ test('a data listener does not resume a stream paused on purpose', async (t) => 
 
   t.alike(read, [])
   t.is(stream.readableFlowing, false)
+})
+
+test('setting readableFlowing to null lets a later data listener start a paused stream', async (t) => {
+  const stream = new Readable({ read() {} })
+
+  stream.pause()
+  stream.readableFlowing = null
+
+  const read = new Promise((resolve) => stream.once('data', resolve))
+
+  stream.push('a')
+
+  t.alike(bytes(await read), ascii('a'))
+  t.is(stream.readableFlowing, true)
+})
+
+test('setting readableFlowing to true or false resumes or pauses the stream', async (t) => {
+  const read = []
+
+  const stream = new Readable({ read() {} })
+
+  stream.on('data', (data) => read.push(data))
+  stream.readableFlowing = false
+  stream.push('a')
+
+  await tick()
+
+  t.alike(read, [])
+  t.is(stream.readableFlowing, false)
+
+  stream.readableFlowing = true
+
+  await tick()
+
+  t.alike(read.map(bytes), [ascii('a')])
 })
 
 test('fromWeb errors on a null chunk instead of ending', async (t) => {

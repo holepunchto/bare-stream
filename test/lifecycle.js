@@ -2,7 +2,7 @@ const { test } = require('brittle')
 const AbortController = require('bare-abort-controller')
 const uncaughts = require('uncaughts')
 const { Stream, Readable, Writable, Duplex } = require('..')
-const { WritableStream } = require('../web')
+const { WritableStream } = require('bare-stream/web')
 const { record, tick, closed, noop, assertAborted } = require('./fixtures')
 
 test('open is called once, before the first read', async (t) => {
@@ -734,6 +734,45 @@ test('a throwing drain listener is reported and later writes still finish', asyn
   await closed(stream)
 
   t.alike(written, ['a', 'b', 'c'])
+})
+
+test('a subclass can use fields of its own named _state and _error', async (t) => {
+  class Socket extends Duplex {
+    constructor() {
+      super()
+
+      this._state = 0
+      this._error = 'x'
+    }
+
+    _write(data, encoding, cb) {
+      this._state |= 1
+      cb(null)
+    }
+
+    _final(cb) {
+      this._state |= 2
+      cb(null)
+    }
+
+    _read() {
+      this.push('a')
+      this.push(null)
+    }
+  }
+
+  const socket = new Socket()
+  const read = []
+
+  socket.on('data', (data) => read.push(data.toString()))
+  socket.end('hello')
+
+  await closed(socket)
+
+  t.is(socket._state, 3)
+  t.is(socket._error, 'x')
+  t.alike(read, ['a'])
+  t.is(socket.errored, null)
 })
 
 test('a stream with neither side opens eagerly', (t) => {

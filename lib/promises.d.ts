@@ -9,7 +9,7 @@ import {
   PipelineSource,
   PipelineTransform,
   PipelineDestination
-} from '.'
+} from '..'
 
 export interface PipelineOptions {
   /** Destroys the streams and rejects the pipeline when aborted. */

@@ -3,7 +3,7 @@ const {
   WritableStream,
   WritableStreamDefaultWriter,
   WritableStreamDefaultController
-} = require('../web')
+} = require('bare-stream/web')
 const { Writable } = require('..')
 const { tick, outcome } = require('./fixtures')
 

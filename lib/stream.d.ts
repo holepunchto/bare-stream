@@ -8,8 +8,8 @@ declare global {
   }
 }
 
-/** The encodings accepted for strings, which are always encoded as UTF-8. */
-type StringEncoding = Extract<BufferEncoding, 'utf8' | 'utf-8'>
+/** The encodings accepted for strings, as supported by `bare-encoding`. */
+type StringEncoding = BufferEncoding | 'base64url'
 
 interface StreamCallback {
   (err?: Error | null): void
@@ -38,7 +38,7 @@ interface StreamOptions<S extends Stream = Stream> {
    * @throws {StreamError} thrown with `INVALID_ARGUMENT` if it is not a number of 0 or more.
    */
   highWaterMark?: number
-  /** Pass strings through as is instead of encoding them as UTF-8, and count chunks instead of bytes. */
+  /** Pass strings through as is instead of encoding them, and count chunks instead of bytes. */
   objectMode?: boolean
   /** Map each chunk before it is buffered. */
   map?(data: unknown): unknown
@@ -57,8 +57,8 @@ interface StreamOptions<S extends Stream = Stream> {
   /** Alias of `open`. */
   construct?(this: S, cb: StreamCallback): void
   /**
-   * Called as soon as `destroy()` is called. Unlike Node.js, `destroy` waits for a write in
-   * progress to finish, so use this to cancel a write that would otherwise never finish. Throwing
+   * Called as soon as `destroy()` is called. `destroy` waits for a write in progress to
+   * finish, so use this to cancel a write that would otherwise never finish. Throwing
    * destroys the stream with the thrown error.
    */
   predestroy?(this: S): void
@@ -171,8 +171,13 @@ interface Readable<M extends ReadableEvents = ReadableEvents>
   readonly readable: boolean
   /** `true` once `end` has been emitted. */
   readonly readableEnded: boolean
-  /** `true` while the stream is flowing, either resumed or piped without backpressure. */
-  readonly readableFlowing: boolean
+  /**
+   * `true` while the stream is flowing, either resumed or piped without backpressure. Setting it to
+   * `true` or `false` resumes or pauses the stream, and setting it to `null` pauses it until the
+   * next `data` listener or `pipe()` starts it again.
+   */
+  get readableFlowing(): boolean
+  set readableFlowing(flowing: boolean | null)
   /** The size of the buffer, as measured by `byteLength`. */
   readonly readableLength: number
   /** The high water mark of the readable side. */
@@ -181,22 +186,24 @@ interface Readable<M extends ReadableEvents = ReadableEvents>
   readonly readableObjectMode: boolean
   /** `true` once any data has been read from the stream. */
   readonly readableDidRead: boolean
+  /** The encoding set with `setEncoding()` or the `encoding` option, or `null` if strings are not decoded. */
+  readonly readableEncoding: StringEncoding | null
   /** `true` if the stream was destroyed before `end` was emitted. */
   readonly readableAborted: boolean
 
   /**
-   * @param data - Data to add to the buffer, or `null` to end the stream. Strings are encoded as
-   * UTF-8 unless the stream is in object mode.
-   * @param encoding - Encoding of a string `data`.
+   * @param data - Data to add to the buffer, or `null` to end the stream. Strings are encoded
+   * unless the stream is in object mode.
+   * @param encoding - Encoding of a string `data`. Defaults to `'utf8'`.
    * @returns `false` once the buffer is full.
-   * @throws {StreamError} thrown with `UNKNOWN_ENCODING` for encodings other than UTF-8.
+   * @throws {StreamError} thrown with `UNKNOWN_ENCODING` for an unknown encoding.
    */
   push(data: unknown | null, encoding?: StringEncoding): boolean
   /**
    * @param data - Data to prepend to the buffer, or `null` to end the stream. Strings are encoded
-   * as UTF-8 unless the stream is in object mode.
-   * @param encoding - Encoding of a string `data`.
-   * @throws {StreamError} thrown with `UNKNOWN_ENCODING` for encodings other than UTF-8.
+   * unless the stream is in object mode.
+   * @param encoding - Encoding of a string `data`. Defaults to `'utf8'`.
+   * @throws {StreamError} thrown with `UNKNOWN_ENCODING` for an unknown encoding.
    */
   unshift(data: unknown | null, encoding?: StringEncoding): boolean
   /**
@@ -223,8 +230,9 @@ interface Readable<M extends ReadableEvents = ReadableEvents>
   pipe<S extends WritableLike>(dest: S, opts?: PipeOptions, cb?: StreamCallback): S
 
   /**
-   * @param encoding - Encoding used to decode the data read from the stream to strings.
-   * @throws {StreamError} thrown with `UNKNOWN_ENCODING` for encodings other than UTF-8.
+   * @param encoding - Encoding used to decode the data read from the stream to strings. A character
+   * split across chunks is held back until it is complete, and a leading byte order mark is kept.
+   * @throws {StreamError} thrown with `UNKNOWN_ENCODING` for an unknown encoding.
    */
   setEncoding(encoding: StringEncoding): this
 }
@@ -269,6 +277,14 @@ interface WritableEvents extends StreamEvents {
 }
 
 interface WritableOptions<S extends Writable = Writable> extends StreamOptions<S> {
+  /**
+   * Set to `false` to pass strings on to `write`, `writev` and `transform` as is, with their
+   * encoding, instead of encoding them. Such strings count their length towards the high water
+   * mark. Defaults to `true`.
+   */
+  decodeStrings?: boolean
+  /** The encoding of strings written without one. Defaults to `'utf8'`. */
+  defaultEncoding?: StringEncoding
   /** Like `highWaterMark`, for the writable side only. Ignored if `highWaterMark` is given. */
   writableHighWaterMark?: number
   /** Like `objectMode`, for the writable side only. Ignored if `objectMode` is `true`. */
@@ -279,16 +295,20 @@ interface WritableOptions<S extends Writable = Writable> extends StreamOptions<S
   byteLengthWritable?(data: unknown): number
   /**
    * @param data - The chunk to write.
-   * @param encoding - Always `'buffer'`, as strings are encoded before they reach the stream.
+   * @param encoding - `'buffer'`, or the encoding of a string when strings are not decoded.
    * @param cb - Called with an error, or `null` on success.
    */
-  write?(this: S, data: unknown, encoding: 'buffer', cb: StreamCallback): void
+  write?(this: S, data: unknown, encoding: 'buffer' | StringEncoding, cb: StreamCallback): void
   /**
    * Called instead of `write` when more than one chunk is queued.
    * @param batch - Queued chunks to write, each with its `chunk` and `encoding`.
    * @param cb - Called with an error, or `null` on success.
    */
-  writev?(this: S, batch: { chunk: unknown; encoding: 'buffer' }[], cb: StreamCallback): void
+  writev?(
+    this: S,
+    batch: { chunk: unknown; encoding: 'buffer' | StringEncoding }[],
+    cb: StreamCallback
+  ): void
   /**
    * Throwing destroys the stream with the thrown error.
    * @param cb - Called with an error, or `null` on success.
@@ -324,15 +344,18 @@ interface ReadableLike {
 interface Writable<M extends WritableEvents = WritableEvents> extends Stream<M> {
   /**
    * @param data - The chunk to write.
-   * @param encoding - Always `'buffer'`, as strings are encoded before they reach the stream.
+   * @param encoding - `'buffer'`, or the encoding of a string when strings are not decoded.
    * @param cb - Called with an error, or `null` on success.
    */
-  _write(data: unknown, encoding: 'buffer', cb: StreamCallback): void
+  _write(data: unknown, encoding: 'buffer' | StringEncoding, cb: StreamCallback): void
   /**
    * @param batch - Queued chunks to write, each with its `chunk` and `encoding`.
    * @param cb - Called with an error, or `null` on success.
    */
-  _writev?(batch: { chunk: unknown; encoding: 'buffer' }[], cb: StreamCallback): void
+  _writev?(
+    batch: { chunk: unknown; encoding: 'buffer' | StringEncoding }[],
+    cb: StreamCallback
+  ): void
   /**
    * @param cb - Called with an error, or `null` on success.
    */
@@ -359,38 +382,39 @@ interface Writable<M extends WritableEvents = WritableEvents> extends Stream<M> 
 
   /**
    * Write `data` to the stream.
-   * @param data - Data to write. Strings are encoded as UTF-8 unless the stream is in object mode.
-   * @param encoding - Encoding of a string `data`. Only UTF-8 is supported.
+   * @param data - Data to write. Strings are encoded unless the stream is in object mode or does
+   * not decode strings.
+   * @param encoding - Encoding of a string `data`. Defaults to the default encoding.
    * @param cb - Called with an error, or `null`, once the chunk has been written. Called with an
    * error if the stream is destroyed or ended before the write starts.
    * @returns `false` once the buffer is full.
-   * @throws {StreamError} thrown with `UNKNOWN_ENCODING` for encodings other than UTF-8, and with
+   * @throws {StreamError} thrown with `UNKNOWN_ENCODING` for an unknown encoding, and with
    * `INVALID_ARGUMENT` if `data` is `null`. Writing after `end()` destroys the stream with a
    * `WRITE_AFTER_END` error instead of throwing.
    */
   write(data: unknown, cb?: StreamCallback): boolean
-  write(data: unknown, encoding?: string, cb?: StreamCallback): boolean
+  write(data: unknown, encoding?: StringEncoding, cb?: StreamCallback): boolean
 
   /**
    * Signal that no more data will be written. If `data` is provided it is written first.
-   * @param encoding - Encoding of a string `data`. Only UTF-8 is supported, and other encodings
-   * throw `UNKNOWN_ENCODING`.
+   * @param encoding - Encoding of a string `data`. Defaults to the default encoding. An unknown
+   * encoding throws `UNKNOWN_ENCODING`.
    * @param cb - Called with an error, or `null`, once the stream has finished. Called with an error
    * if the stream is destroyed first.
    */
   end(cb?: StreamCallback): this
   end(data: unknown, cb?: StreamCallback): this
-  end(data: unknown, encoding?: string, cb?: StreamCallback): this
+  end(data: unknown, encoding?: StringEncoding, cb?: StreamCallback): this
 
   /** Buffer writes until `uncork()` is called as many times as `cork()`, or `end()` is called. */
   cork(): void
   uncork(): void
 
   /**
-   * @param encoding - The encoding of strings written without one. Only UTF-8 is supported.
-   * @throws {StreamError} thrown with `UNKNOWN_ENCODING` for encodings other than UTF-8.
+   * @param encoding - The encoding of strings written without one.
+   * @throws {StreamError} thrown with `UNKNOWN_ENCODING` for an unknown encoding.
    */
-  setDefaultEncoding(encoding: string): this
+  setDefaultEncoding(encoding: StringEncoding): this
 }
 
 declare class Writable<M extends WritableEvents = WritableEvents> extends Stream<M> {
@@ -403,11 +427,13 @@ declare class Writable<M extends WritableEvents = WritableEvents> extends Stream
   static isBackpressured(ws: Writable): boolean
 
   /**
-   * Wait for everything written so far to be flushed.
+   * Wait for everything written so far to be flushed. For a stream from elsewhere, such as a
+   * Node.js or streamx stream, its own `drained()` is used where it has one, and otherwise only a
+   * stream that needs to drain is waited on.
    * @param ws - The stream to wait on.
    * @returns Resolves with `true` once flushed, or `false` if the stream is destroyed first.
    */
-  static drained(ws: Writable): Promise<boolean>
+  static drained(ws: Writable | WritableLike): Promise<boolean>
 }
 
 interface DuplexEvents extends ReadableEvents, WritableEvents {}
@@ -477,11 +503,13 @@ declare class Duplex<M extends DuplexEvents = DuplexEvents> extends Stream<M> {
   static isPaused(rs: Readable): boolean
 
   /**
-   * Wait for everything written so far to be flushed.
+   * Wait for everything written so far to be flushed. For a stream from elsewhere, such as a
+   * Node.js or streamx stream, its own `drained()` is used where it has one, and otherwise only a
+   * stream that needs to drain is waited on.
    * @param ws - The stream to wait on.
    * @returns Resolves with `true` once flushed, or `false` if the stream is destroyed first.
    */
-  static drained(ws: Writable): Promise<boolean>
+  static drained(ws: Writable | WritableLike): Promise<boolean>
 }
 
 interface TransformEvents extends DuplexEvents {}
@@ -493,10 +521,15 @@ interface TransformCallback {
 interface TransformOptions<S extends Transform = Transform> extends DuplexOptions<S> {
   /**
    * @param data - The chunk to transform.
-   * @param encoding - Always `'buffer'`, as strings are encoded before they reach the stream.
+   * @param encoding - `'buffer'`, or the encoding of a string when strings are not decoded.
    * @param cb - Called with an error, or `null` and optional data to push.
    */
-  transform?(this: S, data: unknown, encoding: 'buffer', cb: TransformCallback): void
+  transform?(
+    this: S,
+    data: unknown,
+    encoding: 'buffer' | StringEncoding,
+    cb: TransformCallback
+  ): void
   /**
    * @param cb - Called with an error, or `null` and optional data to push, once flushing finishes.
    */
@@ -506,10 +539,10 @@ interface TransformOptions<S extends Transform = Transform> extends DuplexOption
 interface Transform<M extends TransformEvents = TransformEvents> extends Duplex<M> {
   /**
    * @param data - The chunk to transform.
-   * @param encoding - Always `'buffer'`, as strings are encoded before they reach the stream.
+   * @param encoding - `'buffer'`, or the encoding of a string when strings are not decoded.
    * @param cb - Called with an error, or `null` and optional data to push.
    */
-  _transform(data: unknown, encoding: 'buffer', cb: TransformCallback): void
+  _transform(data: unknown, encoding: 'buffer' | StringEncoding, cb: TransformCallback): void
   /**
    * @param cb - Called with an error, or `null` and optional data to push, once flushing finishes.
    */

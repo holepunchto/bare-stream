@@ -11,7 +11,7 @@ const {
   ByteLengthQueuingStrategy,
   isReadableStreamDisturbed,
   isReadableStreamErrored
-} = require('../web')
+} = require('bare-stream/web')
 
 test('readable stream reads chunks enqueued in start', async (t) => {
   t.plan(2)
@@ -562,6 +562,16 @@ test('async iteration throws if the stream is locked', (t) => {
   stream.getReader()
 
   t.exception.all(() => stream[Symbol.asyncIterator](), TypeError)
+})
+
+test('isReadableStreamDisturbed is false for a stream it does not recognize', (t) => {
+  const foreign = {
+    _disturbed: true,
+    getReader() {}
+  }
+
+  t.is(isReadableStreamDisturbed(foreign), false)
+  t.is(isReadableStreamDisturbed(null), false)
 })
 
 test('isReadableStreamDisturbed is true once a chunk has been read', async (t) => {

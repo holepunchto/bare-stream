@@ -2,7 +2,7 @@ const { test } = require('brittle')
 const nodeStream = require('stream')
 const events = require('events')
 const stream = require('..')
-const promises = require('../promises')
+const promises = require('bare-stream/promises')
 const { closed } = require('./fixtures')
 
 test('node readable into bare-stream writable, with bare-stream pipeline', async (t) => {
@@ -21,6 +21,35 @@ test('node readable into bare-stream writable, with bare-stream pipeline', async
 
   t.is(err, null)
   t.alike(written, [1, 2, 3])
+})
+
+test('drained waits for a node writable that needs to drain', async (t) => {
+  let release = null
+
+  const writable = new nodeStream.Writable({
+    highWaterMark: 1,
+    write(data, encoding, cb) {
+      release = cb
+    }
+  })
+
+  t.is(await stream.Writable.drained(writable), true)
+
+  writable.write('ab')
+
+  const drained = stream.Writable.drained(writable)
+
+  release(null)
+
+  t.is(await drained, true)
+
+  writable.write('ab')
+
+  const destroyed = stream.Writable.drained(writable)
+
+  writable.destroy()
+
+  t.is(await destroyed, false)
 })
 
 test('bare-stream readable into node writable, with node pipeline', async (t) => {
@@ -136,7 +165,7 @@ test('Writable.toWeb errors when the node writable fails', async (t) => {
 })
 
 test('a wrapped node readable that was already read from is disturbed', (t) => {
-  const { isReadableStreamDisturbed } = require('../web')
+  const { isReadableStreamDisturbed } = require('bare-stream/web')
 
   const foreign = nodeStream.Readable.from([1, 2])
 

@@ -1,7 +1,7 @@
 import { AbortSignal } from 'bare-abort-controller'
 
 import * as stream from './lib/stream'
-import { ReadableStream, WritableStream, CustomQueuingStrategy } from './web'
+import { ReadableStream, WritableStream, CustomQueuingStrategy } from './lib/web'
 
 import {
   StreamEvents,

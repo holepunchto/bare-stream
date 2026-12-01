@@ -4,7 +4,7 @@ const {
   WritableStream,
   TransformStream,
   TransformStreamDefaultController
-} = require('../web')
+} = require('bare-stream/web')
 const { tick, outcome } = require('./fixtures')
 
 test('transform stream transforms written chunks', async (t) => {
