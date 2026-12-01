@@ -52,7 +52,7 @@ console.log(await text(stream))
 
 ## API
 
-See [`index.d.ts`](index.d.ts) for the stream API, [`web.d.ts`](web.d.ts) for the WHATWG Streams API, [`promises.d.ts`](promises.d.ts) for the promise based `pipeline()`, and [`consumers.d.ts`](consumers.d.ts) for the consumers.
+See [`index.d.ts`](index.d.ts) for the stream API, [`web.d.ts`](lib/web.d.ts) for the WHATWG Streams API, [`promises.d.ts`](lib/promises.d.ts) for the promise based `pipeline()`, and [`consumers.d.ts`](lib/consumers.d.ts) for the consumers.
 
 ## Lifecycle
 
