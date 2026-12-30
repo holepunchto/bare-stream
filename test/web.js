@@ -159,6 +159,42 @@ test('web, readable, pull', async (t) => {
   t.alike(read, [1, 2, 3])
 })
 
+test('web, readable, close while pull is pending', async (t) => {
+  const stream = new ReadableStream({
+    pull(controller) {
+      return new Promise(() => controller.close())
+    }
+  })
+
+  t.alike(await stream.getReader().read(), { value: undefined, done: true })
+})
+
+test('web, readable, error while pull is pending', async (t) => {
+  const stream = new ReadableStream({
+    pull(controller) {
+      return new Promise(() => controller.error(new Error('boom')))
+    }
+  })
+
+  await t.exception(stream.getReader().read(), /boom/)
+})
+
+test('web, readable, cancel while pull is pending', async (t) => {
+  const stream = new ReadableStream({
+    pull() {
+      return new Promise(() => {})
+    }
+  })
+
+  const reader = stream.getReader()
+
+  reader.read().catch(() => {})
+
+  await reader.cancel()
+
+  t.pass()
+})
+
 test('web, readable, locked', async (t) => {
   t.plan(3)
 
