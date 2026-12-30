@@ -109,6 +109,7 @@ exports.ReadableStreamDefaultController = class ReadableStreamDefaultController 
 
   close() {
     this._stream._stream.push(null)
+    this._stream._settle(null)
   }
 
   error(err) {
@@ -127,6 +128,8 @@ class ReadableStream {
   }
 
   constructor(underlyingSource = {}, queuingStrategy) {
+    this._reading = null
+
     if (isStreamx(underlyingSource)) {
       this._stream = underlyingSource
     } else {
@@ -137,7 +140,11 @@ class ReadableStream {
       const { start, pull, cancel } = underlyingSource
       const { highWaterMark = 1, size = defaultSize } = queuingStrategy
 
-      this._stream = new Readable({ highWaterMark, byteLength: size })
+      this._stream = new Readable({
+        highWaterMark,
+        byteLength: size,
+        predestroy: this._settle.bind(this, null)
+      })
 
       const controller = new exports.ReadableStreamDefaultController(this)
 
@@ -212,6 +219,8 @@ class ReadableStream {
   }
 
   async _read(starting, pull, cb) {
+    this._reading = cb
+
     await starting
 
     let err = null
@@ -220,6 +229,14 @@ class ReadableStream {
     } catch (e) {
       err = e
     }
+    this._settle(err)
+  }
+
+  // A closed or destroyed stream cannot wait on a pull() that may never settle.
+  _settle(err) {
+    const cb = this._reading
+    if (cb === null) return
+    this._reading = null
     cb(err)
   }
 }
